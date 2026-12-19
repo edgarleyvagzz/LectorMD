@@ -59,7 +59,7 @@ private fun PantallaEtapa0() {
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "Etapa 0: la compilación y la instalación funcionan.",
+                    text = "Etapa 0 (segunda prueba): la compilación y la instalación funcionan.",
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
