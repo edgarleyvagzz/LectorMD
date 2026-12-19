@@ -1,0 +1,22 @@
+# Compilación
+.gradle/
+build/
+local.properties
+captures/
+*.apk
+*.aab
+salida/
+
+# Editores
+.idea/
+*.iml
+.vscode/*
+!.vscode/settings.json
+.DS_Store
+
+# NUNCA subir llaves de firma ni contraseñas
+*.jks
+*.keystore
+*.p12
+*.b64
+keystore.properties
