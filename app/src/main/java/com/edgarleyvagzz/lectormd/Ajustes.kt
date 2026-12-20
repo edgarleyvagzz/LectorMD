@@ -10,6 +10,13 @@ object Ajustes {
     /** Tamaño máximo de archivo que se abre (30 MB). */
     const val LIMITE_BYTES_ARCHIVO: Long = 30L * 1024 * 1024
 
+    /** Cuántos documentos se recuerdan en la lista de recientes. */
+    const val MAX_RECIENTES: Int = 20
+
+    // === GUARDADO =====================================================
+    /** Cada cuántos milisegundos se guarda la posición de lectura mientras haces scroll. */
+    const val GUARDADO_CADA_MS: Long = 3000L
+
     // === TEXTO PARA VOZ ===============================================
     /** Una "palabra" más larga que esto (p. ej. base64) no se lee en voz alta. */
     const val LARGO_MAX_PALABRA_VOZ: Int = 60

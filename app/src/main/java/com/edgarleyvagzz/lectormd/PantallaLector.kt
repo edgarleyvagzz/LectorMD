@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -24,25 +25,35 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -56,63 +67,162 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.edgarleyvagzz.lectormd.nucleo.Bloque
 import com.edgarleyvagzz.lectormd.nucleo.Documento
+import com.edgarleyvagzz.lectormd.nucleo.Posicion
+import com.edgarleyvagzz.lectormd.nucleo.RegistroDocumento
 import com.edgarleyvagzz.lectormd.nucleo.TipoBloque
 import com.edgarleyvagzz.lectormd.nucleo.Tramo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 // =====================================================================
-// === MÓDULO: PANTALLA PROVISIONAL (ETAPA 1A) =========================
-// Lista de bloques + una barra inferior TEMPORAL con el botón "Abrir".
-// En la Etapa 1C se reemplaza por la barra, el menú y los temas reales.
+// === MÓDULO: PANTALLA PROVISIONAL (ETAPA 1B) =========================
+// Lista de bloques + una barra inferior TEMPORAL con botones de prueba
+// (Info, Recientes, Cerrar, Abrir). En la Etapa 1C se reemplaza por la
+// barra, el menú y los paneles reales.
 // =====================================================================
 @Composable
-fun PantallaLector(vm: LectorViewModel = viewModel()) {
+fun PantallaLector(vm: LectorViewModel) {
     val esquema = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
     MaterialTheme(colorScheme = esquema) {
         val selector = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             if (uri != null) vm.abrir(uri)
         }
+        var verInfo by rememberSaveable { mutableStateOf(false) }
+        var verRecientes by rememberSaveable { mutableStateOf(false) }
         val estado = vm.estado
         val mensaje = vm.mensaje
+
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when (estado) {
                         is EstadoLector.Cargando ->
                             Text("Cargando…", modifier = Modifier.align(Alignment.Center))
-                        is EstadoLector.Listo ->
-                            VistaDocumento(estado.documento)
+                        is EstadoLector.Listo -> {
+                            val inicial = remember(estado.documento) { vm.posicionActual() }
+                            VistaDocumento(estado.documento, inicial) { bloque, fraccion ->
+                                vm.actualizarPosicion(bloque, fraccion)
+                            }
+                        }
                     }
                 }
                 if (mensaje != null) {
                     MensajeError(mensaje) { vm.descartarMensaje() }
                 }
                 val nombre = if (estado is EstadoLector.Listo) estado.nombre else ""
-                BarraTemporal(nombre) { selector.launch(arrayOf("*/*")) }
+                BarraTemporal(
+                    nombre = nombre,
+                    alInfo = { verInfo = true },
+                    alRecientes = { verRecientes = true },
+                    alCerrar = { vm.cerrarDocumento() },
+                    alAbrir = { selector.launch(arrayOf("*/*")) }
+                )
+            }
+        }
+
+        if (verInfo) {
+            DialogoInfo { verInfo = false }
+        }
+        if (verRecientes) {
+            DialogoRecientes(
+                recientes = vm.recientes,
+                alAbrir = { registro ->
+                    verRecientes = false
+                    vm.abrirReciente(registro)
+                },
+                alQuitar = { registro -> vm.quitarReciente(registro) },
+                alCerrar = { verRecientes = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BarraTemporal(
+    nombre: String,
+    alInfo: () -> Unit,
+    alRecientes: () -> Unit,
+    alCerrar: () -> Unit,
+    alAbrir: () -> Unit
+) {
+    Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(
+                text = nombre,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = alInfo) { Text("Info") }
+                TextButton(onClick = alRecientes) { Text("Recientes") }
+                TextButton(onClick = alCerrar) { Text("Cerrar") }
+                Button(onClick = alAbrir) { Text("Abrir") }
             }
         }
     }
 }
 
 @Composable
-private fun BarraTemporal(nombre: String, alAbrir: () -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = nombre,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Button(onClick = alAbrir) { Text("Abrir") }
+private fun DialogoInfo(alCerrar: () -> Unit) {
+    val contexto = LocalContext.current
+    val huella = remember { huellaDeFirma(contexto) }
+    val version = remember { versionInstalada(contexto) }
+    AlertDialog(
+        onDismissRequest = alCerrar,
+        confirmButton = { TextButton(onClick = alCerrar) { Text("Cerrar") } },
+        title = { Text("LectorMD") },
+        text = {
+            Column {
+                Text("Versión $version")
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("Huella de la firma (SHA-256):", style = MaterialTheme.typography.bodySmall)
+                Text(text = huella, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            }
         }
-    }
+    )
+}
+
+@Composable
+private fun DialogoRecientes(
+    recientes: List<RegistroDocumento>,
+    alAbrir: (RegistroDocumento) -> Unit,
+    alQuitar: (RegistroDocumento) -> Unit,
+    alCerrar: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = alCerrar,
+        confirmButton = { TextButton(onClick = alCerrar) { Text("Cerrar") } },
+        title = { Text("Recientes") },
+        text = {
+            if (recientes.isEmpty()) {
+                Text("Aún no hay documentos recientes.")
+            } else {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    for (registro in recientes) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = registro.nombre,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { alAbrir(registro) }
+                                    .padding(vertical = 10.dp)
+                            )
+                            TextButton(onClick = { alQuitar(registro) }) { Text("Quitar") }
+                        }
+                    }
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -129,15 +239,47 @@ private fun MensajeError(texto: String, alCerrar: () -> Unit) {
 }
 
 // ---------------------------------------------------------------------
-// Lista de bloques (perezosa: solo se dibuja lo que se ve en pantalla)
+// Lista de bloques (perezosa: solo se dibuja lo que se ve en pantalla).
+// Restaura la posición guardada y va informando la posición actual.
 // ---------------------------------------------------------------------
 @Composable
-private fun VistaDocumento(documento: Documento) {
+private fun VistaDocumento(
+    documento: Documento,
+    inicial: Posicion,
+    alCambiarPosicion: (Int, Float) -> Unit
+) {
     key(documento) {
-        val estadoLista = rememberLazyListState()
+        val indiceInicial = inicial.bloque.coerceIn(0, maxOf(documento.bloques.size - 1, 0))
+        val lista = rememberLazyListState(initialFirstVisibleItemIndex = indiceInicial)
+        var restaurado by remember { mutableStateOf(false) }
+
+        // 1) Colocar el scroll donde se quedó (ya con las alturas reales).
+        LaunchedEffect(documento) {
+            if (indiceInicial > 0 || inicial.fraccion > 0f) {
+                val alto = snapshotFlow {
+                    lista.layoutInfo.visibleItemsInfo.firstOrNull { it.index == indiceInicial }?.size
+                }.filterNotNull().first()
+                lista.scrollToItem(indiceInicial, (inicial.fraccion * alto).toInt())
+            }
+            restaurado = true
+        }
+
+        // 2) Informar la posición mientras se hace scroll (solo cuando ya se restauró).
+        LaunchedEffect(documento) {
+            snapshotFlow {
+                val primero = lista.layoutInfo.visibleItemsInfo.firstOrNull()
+                Triple(lista.firstVisibleItemIndex, lista.firstVisibleItemScrollOffset, primero?.size ?: 0)
+            }.collect { (indice, desplazamiento, alto) ->
+                if (restaurado) {
+                    val fraccion = if (alto > 0) (desplazamiento.toFloat() / alto).coerceIn(0f, 1f) else 0f
+                    alCambiarPosicion(indice, fraccion)
+                }
+            }
+        }
+
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                state = estadoLista,
+                state = lista,
                 modifier = Modifier.widthIn(max = Ajustes.ANCHO_MAX_COLUMNA_DP.dp).fillMaxWidth().fillMaxHeight(),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
             ) {

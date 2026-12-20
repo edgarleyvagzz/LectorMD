@@ -2,6 +2,7 @@ package com.edgarleyvagzz.lectormd
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
@@ -11,60 +12,80 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.edgarleyvagzz.lectormd.nucleo.Documento
 import com.edgarleyvagzz.lectormd.nucleo.ErrorLector
+import com.edgarleyvagzz.lectormd.nucleo.Huella
 import com.edgarleyvagzz.lectormd.nucleo.Lector
+import com.edgarleyvagzz.lectormd.nucleo.Memoria
+import com.edgarleyvagzz.lectormd.nucleo.Posicion
+import com.edgarleyvagzz.lectormd.nucleo.RegistroDocumento
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // =====================================================================
-// === MÓDULO: VIEWMODEL (ESTADO DEL LECTOR) ===========================
-// Guarda el documento abierto y sobrevive a la rotación de pantalla.
-// Lee los archivos en segundo plano para no congelar la pantalla.
+// === MÓDULO: VIEWMODEL (ESTADO DEL LECTOR Y MEMORIA) =================
+// - Abre archivos en segundo plano y recuerda el último documento.
+// - Guarda la posición de lectura cada pocos segundos y al salir.
+// - Sobrevive a la rotación de pantalla.
 // =====================================================================
 sealed interface EstadoLector {
     data object Cargando : EstadoLector
-    data class Listo(val nombre: String, val documento: Documento) : EstadoLector
+    data class Listo(val nombre: String, val documento: Documento, val posicion: Posicion) : EstadoLector
 }
 
 class LectorViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
 
+    private val contexto: Context = aplicacion
+    private val memoria = Memoria(AlmacenSqlite(aplicacion))
+
     var estado by mutableStateOf<EstadoLector>(EstadoLector.Cargando)
         private set
 
-    /** Mensaje de error para mostrar al usuario (null = ninguno). */
+    /** Mensaje para mostrar al usuario (null = ninguno). */
     var mensaje by mutableStateOf<String?>(null)
         private set
 
+    var recientes by mutableStateOf<List<RegistroDocumento>>(emptyList())
+        private set
+
+    // Posición que reporta la pantalla y la última que ya se escribió en la base de datos.
+    private var huellaActual: String? = null
+    private var posicionReportada: Posicion? = null
+    private var posicionGuardada: Posicion? = null
+
     init {
-        cargarPorDefecto()
+        viewModelScope.launch { arrancar() }
+        viewModelScope.launch {
+            while (true) {
+                delay(Ajustes.GUARDADO_CADA_MS)
+                guardarAhora()
+            }
+        }
     }
+
+    // ---- Acciones que llama la pantalla ------------------------------------------------
 
     fun descartarMensaje() {
         mensaje = null
     }
 
-    private fun cargarPorDefecto() {
-        val contexto: Context = getApplication<Application>()
-        viewModelScope.launch {
-            try {
-                val doc = withContext(Dispatchers.Default) {
-                    val bytes = contexto.assets.open(ARCHIVO_POR_DEFECTO).use { it.readBytes() }
-                    Lector.abrir(ARCHIVO_POR_DEFECTO, bytes)
-                }
-                estado = EstadoLector.Listo("Documento por defecto", doc)
-            } catch (e: Exception) {
-                mensaje = "No se pudo cargar el documento por defecto."
-            }
-        }
+    /** Última posición conocida (sirve para no perder el lugar al rotar la pantalla). */
+    fun posicionActual(): Posicion = posicionReportada ?: Posicion()
+
+    fun actualizarPosicion(bloque: Int, fraccion: Float) {
+        posicionReportada = Posicion(bloque, fraccion)
+    }
+
+    /** La actividad lo llama al pasar a segundo plano. */
+    fun alPausar() {
+        guardarAhora()
     }
 
     fun abrir(uri: Uri) {
-        val contexto: Context = getApplication<Application>()
         viewModelScope.launch {
             mensaje = null
             try {
-                val resultado = withContext(Dispatchers.IO) { leerArchivo(contexto, uri) }
-                estado = EstadoLector.Listo(resultado.first, resultado.second)
+                cargarDesdeUri(uri, tomarPermiso = true)
             } catch (e: ErrorLector) {
                 mensaje = e.message
             } catch (e: OutOfMemoryError) {
@@ -72,6 +93,111 @@ class LectorViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
             } catch (e: Exception) {
                 mensaje = "No se pudo abrir el archivo."
             }
+        }
+    }
+
+    fun abrirReciente(registro: RegistroDocumento) {
+        val direccion = registro.uri ?: return
+        viewModelScope.launch {
+            mensaje = null
+            try {
+                cargarDesdeUri(Uri.parse(direccion), tomarPermiso = false)
+            } catch (e: ErrorLector) {
+                mensaje = e.message
+            } catch (e: Exception) {
+                mensaje = "No se encontró el archivo «${registro.nombre}». Puedes quitarlo de la lista."
+            }
+        }
+    }
+
+    fun quitarReciente(registro: RegistroDocumento) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { memoria.quitarDeRecientes(registro.huella) }
+            liberarPermiso(registro.uri)
+            recientes = withContext(Dispatchers.IO) { memoria.recientes() }
+        }
+    }
+
+    fun cerrarDocumento() {
+        viewModelScope.launch {
+            guardarAhora()
+            withContext(Dispatchers.IO) { memoria.olvidarUltimo() }
+            cargarPorDefecto()
+        }
+    }
+
+    // ---- Internos ----------------------------------------------------------------------
+
+    private suspend fun arrancar() {
+        val ultimo = withContext(Dispatchers.IO) { memoria.ultimo() }
+        val direccion = ultimo?.uri
+        if (ultimo != null && direccion != null) {
+            try {
+                cargarDesdeUri(Uri.parse(direccion), tomarPermiso = false)
+                return
+            } catch (e: Exception) {
+                mensaje = "No se encontró el archivo «${ultimo.nombre}». Se muestra el documento por defecto."
+            }
+        }
+        cargarPorDefecto()
+    }
+
+    private suspend fun cargarPorDefecto() {
+        try {
+            val doc = withContext(Dispatchers.Default) {
+                val bytes = contexto.assets.open(ARCHIVO_POR_DEFECTO).use { it.readBytes() }
+                Lector.abrir(ARCHIVO_POR_DEFECTO, bytes)
+            }
+            presentar("Documento por defecto", doc, null)
+        } catch (e: Exception) {
+            mensaje = "No se pudo cargar el documento por defecto."
+        }
+    }
+
+    private suspend fun cargarDesdeUri(uri: Uri, tomarPermiso: Boolean) {
+        val resultado = withContext(Dispatchers.IO) { leerArchivo(contexto, uri) }
+        if (tomarPermiso) tomarPermisoPersistente(uri)
+        presentar(resultado.first, resultado.second, uri.toString())
+    }
+
+    private suspend fun presentar(nombre: String, documento: Documento, uri: String?) {
+        guardarAhora()
+        val huella = withContext(Dispatchers.Default) { Huella.de(documento) }
+        val posicion = withContext(Dispatchers.IO) { memoria.abrir(huella, nombre, uri) }
+        huellaActual = huella
+        posicionReportada = posicion
+        posicionGuardada = posicion
+        estado = EstadoLector.Listo(nombre, documento, posicion)
+        recientes = withContext(Dispatchers.IO) { memoria.recientes() }
+    }
+
+    private fun guardarAhora() {
+        val huella = huellaActual ?: return
+        val posicion = posicionReportada ?: return
+        if (posicion == posicionGuardada) return
+        posicionGuardada = posicion
+        viewModelScope.launch(Dispatchers.IO) {
+            memoria.guardarPosicion(huella, posicion.bloque, posicion.fraccion)
+        }
+    }
+
+    private fun tomarPermisoPersistente(uri: Uri) {
+        try {
+            contexto.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: Exception) {
+            // Algunos proveedores de archivos no lo permiten; el documento se abre igual.
+        }
+    }
+
+    private fun liberarPermiso(direccion: String?) {
+        if (direccion == null) return
+        try {
+            contexto.contentResolver.releasePersistableUriPermission(
+                Uri.parse(direccion),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (e: Exception) {
+            // Si ya no estaba concedido, no pasa nada.
         }
     }
 
