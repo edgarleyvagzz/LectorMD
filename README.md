@@ -3,12 +3,16 @@
 Lector de documentos para Android (`.md`, `.txt`, `.epub`) con lectura en voz alta.
 Pensado como apoyo para revisar textos propios: marcadores por documento, última posición y texto a voz con temporizador.
 
-**Estado:** Etapa 0 (esqueleto y compilación). El lector aún no existe.
+**Estado:** Etapa 1A (núcleo: abre .md y .txt y los muestra). Faltan memoria, menús, voz y EPUB.
 
 ## Cómo se compila
 
 El APK lo genera GitHub Actions (pestaña **Actions** > *Compilar APK*). No hace falta tener el SDK de Android en la PC.
 La llave de firma vive solo en los secretos del repositorio, nunca en el código.
+
+## Pruebas
+
+Cada compilación ejecuta primero las pruebas automáticas del núcleo (conversión de markdown y txt a bloques, codificaciones, limpieza de texto para voz). Si alguna falla, no se genera el APK.
 
 ## Licencia
 

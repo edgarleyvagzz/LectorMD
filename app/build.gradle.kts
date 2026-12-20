@@ -10,7 +10,7 @@ plugins {
 // El número de compilación lo pone GitHub automáticamente y siempre crece,
 // lo que permite instalar cada APK nuevo encima del anterior.
 // =====================================================================
-val VERSION_BASE = "0.0"
+val VERSION_BASE = "0.1"
 val numeroCompilacion = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 android {
@@ -78,4 +78,10 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.commonmark:commonmark:0.24.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
