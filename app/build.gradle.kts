@@ -10,7 +10,7 @@ plugins {
 // El número de compilación lo pone GitHub automáticamente y siempre crece,
 // lo que permite instalar cada APK nuevo encima del anterior.
 // =====================================================================
-val VERSION_BASE = "0.2"
+val VERSION_BASE = "0.3"
 val numeroCompilacion = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 android {

@@ -44,8 +44,11 @@ object Ajustes {
     /** Las imágenes grandes se reducen a este ancho al mostrarlas (ahorra memoria). */
     const val ANCHO_MAX_IMAGEN_PX: Int = 1440
 
-    // === LECTURA (provisional; en la Etapa 1C pasan a preferencias) ===
-    const val TAMANO_TEXTO_INICIAL_SP: Float = 18f
+    // === LECTURA ======================================================
+    const val TAMANO_MIN_SP: Int = 12
+    const val TAMANO_MAX_SP: Int = 32
+    const val TAMANO_INICIAL_SP: Int = 18
+    /** Ancho máximo de la columna de texto (en horizontal y en tablets queda centrada). */
     const val ANCHO_MAX_COLUMNA_DP: Int = 680
 
     // === ACERCA DE ====================================================

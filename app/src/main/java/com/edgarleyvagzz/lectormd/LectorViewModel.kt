@@ -12,10 +12,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.edgarleyvagzz.lectormd.nucleo.Documento
 import com.edgarleyvagzz.lectormd.nucleo.ErrorLector
+import com.edgarleyvagzz.lectormd.nucleo.Fuente
 import com.edgarleyvagzz.lectormd.nucleo.Huella
 import com.edgarleyvagzz.lectormd.nucleo.Lector
 import com.edgarleyvagzz.lectormd.nucleo.Memoria
 import com.edgarleyvagzz.lectormd.nucleo.Posicion
+import com.edgarleyvagzz.lectormd.nucleo.Preferencias
 import com.edgarleyvagzz.lectormd.nucleo.RegistroDocumento
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -37,6 +39,11 @@ class LectorViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
 
     private val contexto: Context = aplicacion
     private val memoria = Memoria(AlmacenSqlite(aplicacion))
+    private val almacenPreferencias = PreferenciasAlmacen(aplicacion)
+
+    /** Preferencias globales (tamaño, tipografía, modo y colores). Se leen al arrancar. */
+    var preferencias by mutableStateOf(almacenPreferencias.leer())
+        private set
 
     var estado by mutableStateOf<EstadoLector>(EstadoLector.Cargando)
         private set
@@ -64,6 +71,24 @@ class LectorViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     }
 
     // ---- Acciones que llama la pantalla ------------------------------------------------
+
+    fun cambiarTamano(valor: Int) = actualizarPreferencias(preferencias.conTamano(valor))
+
+    fun cambiarFuente(valor: Fuente) = actualizarPreferencias(preferencias.conFuente(valor))
+
+    fun aplicarColorTexto(argb: Int) = actualizarPreferencias(preferencias.conColorTexto(argb))
+
+    fun aplicarColorFondo(argb: Int) = actualizarPreferencias(preferencias.conColorFondo(argb))
+
+    fun modoOscuro() = actualizarPreferencias(preferencias.conModo(true))
+
+    fun modoClaro() = actualizarPreferencias(preferencias.conModo(false))
+
+    private fun actualizarPreferencias(nuevas: Preferencias) {
+        if (nuevas == preferencias) return
+        preferencias = nuevas
+        almacenPreferencias.guardar(nuevas)
+    }
 
     fun descartarMensaje() {
         mensaje = null

@@ -3,7 +3,7 @@
 Lector de documentos para Android (`.md`, `.txt`, `.epub`) con lectura en voz alta.
 Pensado como apoyo para revisar textos propios: marcadores por documento, última posición y texto a voz con temporizador.
 
-**Estado:** Etapa 1B (abre .md y .txt, recuerda la posición y los 20 documentos recientes). Faltan menús, voz y EPUB.
+**Estado:** Etapa 1C (interfaz: barra, menú, tipografías, colores y temas claro/oscuro; abre .md y .txt con posición y recientes). Faltan voz, índice, marcadores, imágenes, búsqueda y EPUB.
 
 ## Cómo se compila
 
